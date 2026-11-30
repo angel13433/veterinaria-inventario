@@ -2,13 +2,13 @@
 FROM node:20-alpine AS frontend
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci --prefer-offline || npm install
+RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
 FROM php:8.3-fpm-alpine AS backend
 
-# Instalar dependencias de sistema y extensiones requeridas para Laravel 12 y PostgreSQL
+# Instalar dependencias de sistema y extensiones requeridas para Laravel 13 y PostgreSQL
 RUN apk add --no-cache \
     nginx \
     supervisor \
@@ -48,11 +48,14 @@ RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoload
 # Copiar aplicación y assets compilados del frontend
 COPY . .
 COPY --from=frontend /app/public/build ./public/build
+RUN composer dump-autoload --no-dev --optimize --no-scripts \
+    && php artisan package:discover --ansi
 
 # Crear directorios de framework y storage
 RUN mkdir -p /var/www/html/storage/framework/sessions \
              /var/www/html/storage/framework/views \
              /var/www/html/storage/framework/cache \
+             /var/www/html/storage/app/private \
              /var/www/html/storage/logs \
              /var/www/html/bootstrap/cache \
     && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache \
@@ -64,9 +67,8 @@ COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
-# Variables por defecto
 ENV LOG_CHANNEL=stderr
 
-EXPOSE 80
+EXPOSE 10000
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

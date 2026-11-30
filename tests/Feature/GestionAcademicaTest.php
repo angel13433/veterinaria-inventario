@@ -110,7 +110,8 @@ class GestionAcademicaTest extends TestCase
 
     public function test_project_registration_stores_uploaded_documents_and_allows_download(): void
     {
-        Storage::fake('local');
+        config(['filesystems.default' => 's3']);
+        Storage::fake('s3');
         $docente = Docente::factory()->create();
         $payload = $this->validProjectPayload($docente);
         $payload['documentos'] = [[
@@ -126,7 +127,7 @@ class GestionAcademicaTest extends TestCase
         $documento = ProyectoDocumento::query()->where('proyecto_coordinacion_id', $proyecto->id)->firstOrFail();
         $this->assertSame('acta_evaluacion', $documento->tipo);
         $this->assertSame('Acta firmada', $documento->nombre);
-        Storage::disk('local')->assertExists($documento->ruta);
+        Storage::disk('s3')->assertExists($documento->ruta);
 
         $this->get(route('proyectos.documentos.download', [$proyecto, $documento]))
             ->assertOk()

@@ -11,7 +11,7 @@ class ProyectoDocumentoController extends Controller
 {
     public function download(ProyectoCoordinacion $proyecto, ProyectoDocumento $documento): StreamedResponse
     {
-        $disk = Storage::disk('local');
+        $disk = Storage::disk();
         abort_unless($disk->exists($documento->ruta), 404);
 
         return $disk->download($documento->ruta, $documento->nombre_original);

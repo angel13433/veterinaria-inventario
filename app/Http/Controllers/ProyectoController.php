@@ -274,7 +274,7 @@ class ProyectoController extends Controller
     {
         foreach ($documentos as $documento) {
             $archivo = $documento['archivo'];
-            $ruta = $archivo->store("proyectos/{$proyecto->getKey()}/documentos", 'local');
+            $ruta = $archivo->store("proyectos/{$proyecto->getKey()}/documentos");
 
             if (! is_string($ruta)) {
                 throw new RuntimeException('No se pudo guardar un documento del proyecto.');
@@ -298,9 +298,20 @@ class ProyectoController extends Controller
      */
     private function deleteStoredDocuments(array $storedPaths): void
     {
-        if ($storedPaths !== [] && ! Storage::disk('local')->delete($storedPaths)) {
+        if ($storedPaths === []) {
+            return;
+        }
+
+        try {
+            if (! Storage::disk()->delete($storedPaths)) {
+                Log::error('Failed to remove project documents after a database transaction failed.', [
+                    'paths' => $storedPaths,
+                ]);
+            }
+        } catch (Throwable $exception) {
             Log::error('Failed to remove project documents after a database transaction failed.', [
                 'paths' => $storedPaths,
+                'exception' => $exception,
             ]);
         }
     }
