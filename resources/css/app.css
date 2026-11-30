@@ -1,0 +1,51 @@
+@import 'antd/dist/reset.css';
+
+body {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background-color: #f8faf9;
+    color: #19342b;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Tablas Ant Design limpias y sin desbordamientos entre celdas */
+.ant-table-wrapper .ant-table-thead>tr>th {
+    background: #f8faf9 !important;
+    color: #64748b !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    white-space: nowrap !important;
+    border-bottom: 1px solid #e5ece8 !important;
+}
+
+.ant-table-wrapper .ant-table-cell {
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: break-word;
+    vertical-align: middle;
+}
+
+/* Hover translúcido sutil: evita destellos/bloques blancos en modo claro y modo oscuro forzado */
+.ant-table-wrapper .ant-table-tbody>tr.ant-table-row:hover>td,
+.ant-table-wrapper .ant-table-tbody>tr>td.ant-table-cell-row-hover {
+    background: rgba(15, 107, 79, 0.06) !important;
+}
+
+/* Scrollbars sutiles */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #dbe3df;
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #0f6b4f;
+}
