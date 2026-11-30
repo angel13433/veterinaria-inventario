@@ -22,6 +22,8 @@ services:
         value: "5432"
       - key: DB_DATABASE
         value: postgres
+      - key: DB_USERNAME
+        value: postgres.aifeafhskigsmbvsdwtr
       - key: DB_SSLMODE
         value: require
       - key: SESSION_DRIVER
@@ -30,3 +32,5 @@ services:
         value: array
       - key: FORCE_HTTPS
         value: "true"
+      - key: LOG_CHANNEL
+        value: stderr
