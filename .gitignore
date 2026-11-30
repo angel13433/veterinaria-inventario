@@ -26,3 +26,11 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 .vercel
+
+# Local developer tooling
+/.claude/
+/.mcp.json
+/boost.json
+
+# Legacy prototype archive
+/prototipo-sistema-inventario-veterinaria.zip

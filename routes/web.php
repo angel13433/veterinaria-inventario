@@ -1,29 +1,40 @@
 <?php
 
-use App\Http\Controllers\InsumoWebController;
+use App\Http\Controllers\ConfiguracionController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DocenteController;
+use App\Http\Controllers\HistorialProyectoController;
+use App\Http\Controllers\ProyectoController;
+use App\Http\Controllers\ProyectoDocumentoController;
+use App\Http\Controllers\ReporteController;
 use Illuminate\Support\Facades\Route;
 
-// Dashboard general
-Route::get('/', [InsumoWebController::class, 'dashboard'])->name('dashboard');
-Route::get('/dashboard', [InsumoWebController::class, 'dashboard'])->name('dashboard.index');
+Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard.index');
+Route::get('/configuracion', [ConfiguracionController::class, 'index'])->name('configuracion.index');
+Route::put('/configuracion', [ConfiguracionController::class, 'update'])->name('configuracion.update');
 
-// Catálogo de Insumos CRUD
-Route::get('/insumos', [InsumoWebController::class, 'index'])->name('insumos.index');
-Route::post('/insumos', [InsumoWebController::class, 'store'])->name('insumos.store');
-Route::put('/insumos/{insumo}', [InsumoWebController::class, 'update'])->name('insumos.update');
-Route::delete('/insumos/{insumo}', [InsumoWebController::class, 'destroy'])->name('insumos.destroy');
+Route::get('/proyectos', [ProyectoController::class, 'create'])->name('proyectos.create');
+Route::post('/proyectos', [ProyectoController::class, 'store'])->name('proyectos.store');
+Route::get('/proyectos/{proyecto}/editar', [ProyectoController::class, 'edit'])
+    ->whereNumber('proyecto')
+    ->name('proyectos.edit');
+Route::put('/proyectos/{proyecto}', [ProyectoController::class, 'update'])
+    ->whereNumber('proyecto')
+    ->name('proyectos.update');
+Route::get('/proyectos/{proyecto}/documentos/{documento}', [ProyectoDocumentoController::class, 'download'])
+    ->whereNumber(['proyecto', 'documento'])
+    ->scopeBindings()
+    ->name('proyectos.documentos.download');
 
-// Movimientos / Bitácora y Transacciones
-Route::get('/movimientos', [InsumoWebController::class, 'movimientos'])->name('movimientos.index');
-Route::post('/movimientos', [InsumoWebController::class, 'storeMovimiento'])->name('movimientos.store');
+Route::get('/docentes', [DocenteController::class, 'index'])->name('docentes.index');
+Route::post('/docentes', [DocenteController::class, 'store'])->name('docentes.store');
+Route::put('/docentes/{docente}', [DocenteController::class, 'update'])
+    ->whereNumber('docente')
+    ->name('docentes.update');
 
-// Proyectos Sociotecnológicos y Brigadas
-Route::get('/proyectos', [InsumoWebController::class, 'proyectos'])->name('proyectos.index');
-Route::post('/proyectos', [InsumoWebController::class, 'storeProyecto'])->name('proyectos.store');
-Route::put('/proyectos/{proyecto}', [InsumoWebController::class, 'updateProyecto'])->name('proyectos.update');
+Route::get('/historial', [HistorialProyectoController::class, 'index'])->name('historial.index');
 
-// Vinculación Comunitaria / INSAI
-Route::get('/vinculacion', [InsumoWebController::class, 'vinculacion'])->name('vinculacion.index');
-
-// Reportes y Bitácoras
-Route::get('/reportes', [InsumoWebController::class, 'reportes'])->name('reportes.index');
+Route::get('/reportes', [ReporteController::class, 'index'])->name('reportes.index');
+Route::get('/reportes/proyectos.csv', [ReporteController::class, 'proyectosCsv'])->name('reportes.proyectos.csv');
+Route::get('/reportes/docentes.csv', [ReporteController::class, 'docentesCsv'])->name('reportes.docentes.csv');

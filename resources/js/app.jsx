@@ -5,7 +5,7 @@ import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { ConfigProvider } from 'antd';
 import esES from 'antd/locale/es_ES';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Veterinaria Inventario';
+const appName = import.meta.env.VITE_APP_NAME || 'Gestión Académica UPTP';
 
 createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),

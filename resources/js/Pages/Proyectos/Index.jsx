@@ -1,392 +1,442 @@
-import React, { useState } from 'react';
-import { Table, Tag, Button, Tabs, Space, Tooltip } from 'antd';
-import {
-    EnvironmentOutlined,
-    CalendarOutlined,
-    SwapOutlined,
-    PlusOutlined,
-    EditOutlined,
-    ProjectOutlined,
-    TeamOutlined,
-} from '@ant-design/icons';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, router } from '@inertiajs/react';
+import { Alert, Button, Card, DatePicker, Form, Input, Progress, Select, Space, message } from 'antd';
+import { ArrowLeftOutlined, DeleteOutlined, PlusOutlined, SaveOutlined, TeamOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
 import AppLayout from '@/Layouts/AppLayout';
-import ModalTransaccion from '@/Components/ModalTransaccion';
-import ModalFormProyecto from '@/Components/ModalFormProyecto';
 
-export default function ProyectosIndex({ proyectos = [], insumos = [] }) {
-    const [modalTransaccionOpen, setModalTransaccionOpen] = useState(false);
-    const [selectedProyectoId, setSelectedProyectoId] = useState(null);
+const estados = [
+    { value: 'planificado', label: 'Planificado' },
+    { value: 'activo', label: 'En ejecución' },
+    { value: 'pausado', label: 'Pausado' },
+    { value: 'completado', label: 'Completado' },
+    { value: 'cancelado', label: 'Cancelado' },
+];
 
-    const [modalProyectoOpen, setModalProyectoOpen] = useState(false);
-    const [editingProyecto, setEditingProyecto] = useState(null);
+const tiposDocumentos = [
+    { value: 'acta_evaluacion', label: 'Acta de evaluación' },
+    { value: 'informe_proyecto', label: 'Informe del proyecto' },
+    { value: 'otro', label: 'Otro documento' },
+];
 
-    const proyectosEnEjecucion = proyectos.filter((p) => p.estado === 'activo');
-    const proyectosOtros = proyectos.filter((p) => p.estado !== 'activo');
+const extensionesDocumentos = '.pdf,.doc,.docx,.odt,.xls,.xlsx,.ods';
+const tamanoMaximoArchivo = 2 * 1024 * 1024;
 
-    const handleAsignarInsumo = (proyectoId) => {
-        setSelectedProyectoId(proyectoId);
-        setModalTransaccionOpen(true);
+export default function ProyectosIndex({ proyecto = null, docentes = [], configuracion = {}, appConfig = {} }) {
+    const [form] = Form.useForm();
+    const [saving, setSaving] = useState(false);
+    const [documentosNuevos, setDocumentosNuevos] = useState([]);
+    const [uploadProgress, setUploadProgress] = useState(0);
+    const nextDocumentId = useRef(0);
+    const estudiantesActuales = Form.useWatch('estudiantes', form) || [];
+    const isEditing = Boolean(proyecto);
+    const trayectos = configuracion.trayectos || [];
+    const secciones = configuracion.secciones || [];
+    const formatosDocumentos = configuracion.formatos_documentos || [];
+    const maximoDocumentos = configuracion.cantidad_documentos_por_envio || 3;
+    const maximoArchivoKb = configuracion.tamano_maximo_documento_kb || 2048;
+    const maximoArchivoBytes = maximoArchivoKb * 1024;
+    const extensionesDocumentos = formatosDocumentos.map((formato) => `.${formato}`).join(',');
+    const formatoFecha = appConfig.formato_fecha || configuracion.formato_fecha || 'DD/MM/YYYY';
+
+    useEffect(() => {
+        const estudiantes = proyecto?.estudiantes || [];
+        const liderIndex = estudiantes.findIndex((estudiante) => estudiante.es_lider);
+
+        form.setFieldsValue(proyecto
+            ? {
+                  ...proyecto,
+                  fecha_inicio: proyecto.fecha_inicio ? dayjs(proyecto.fecha_inicio) : null,
+                  fecha_fin: proyecto.fecha_fin ? dayjs(proyecto.fecha_fin) : null,
+                  estudiantes: estudiantes.length
+                      ? estudiantes.map(({ nombre, cedula }) => ({ nombre, cedula }))
+                      : [{ nombre: '', cedula: '' }],
+                  lider_index: liderIndex >= 0 ? liderIndex : undefined,
+              }
+            : {
+                  trayecto: trayectos[0],
+                  estado: configuracion.estado_proyecto_predeterminado || 'planificado',
+                  periodo_academico: configuracion.periodo_academico || `${new Date().getFullYear()}-II`,
+                  fecha_inicio: dayjs(),
+                  estudiantes: [{ nombre: '', cedula: '' }],
+                  lider_index: 0,
+              });
+        setDocumentosNuevos([]);
+        setUploadProgress(0);
+    }, [form, proyecto, configuracion.estado_proyecto_predeterminado, configuracion.periodo_academico, trayectos]);
+
+    const addDocument = () => {
+        if (documentosNuevos.length >= maximoDocumentos) {
+            message.warning(`Puedes cargar hasta ${maximoDocumentos} documentos por envío.`);
+            return;
+        }
+
+        setDocumentosNuevos((current) => [
+            ...current,
+            { id: nextDocumentId.current++, tipo: 'acta_evaluacion', nombre: '', archivo: null },
+        ]);
     };
 
-    const handleNuevoProyecto = () => {
-        setEditingProyecto(null);
-        setModalProyectoOpen(true);
+    const updateDocument = (id, changes) => {
+        setDocumentosNuevos((current) => current.map((documento) => (
+            documento.id === id ? { ...documento, ...changes } : documento
+        )));
     };
 
-    const handleEditarProyecto = (proyecto) => {
-        setEditingProyecto(proyecto);
-        setModalProyectoOpen(true);
-    };
+    const submit = (values) => {
+        if (documentosNuevos.some((documento) => !documento.archivo)) {
+            message.error('Selecciona el archivo de cada documento agregado.');
+            return;
+        }
 
-    const estadoMap = {
-        activo:      { bg: '#e8f4ee', color: '#26855e', text: 'En ejecución' },
-        planificado: { bg: '#fff3e3', color: '#b77921', text: 'Planificado' },
-        pausado:     { bg: '#fff3e3', color: '#b77921', text: 'Pausado' },
-        completado:  { bg: '#eaf1fb', color: '#3975ae', text: 'Completado' },
-        cancelado:   { bg: '#f1f5f9', color: '#64748b', text: 'Cancelado' },
-    };
-
-    const columns = [
-        {
-            title: 'Código',
-            dataIndex: 'codigo',
-            key: 'codigo',
-            width: 130,
-            render: (code) => (
-                <Tag style={{ fontFamily: 'monospace', fontWeight: 700, borderRadius: 6, background: '#f1f5f9', borderColor: '#e2e8f0', color: '#334155', margin: 0 }}>
-                    {code}
-                </Tag>
-            ),
-        },
-        {
-            title: 'Proyecto Sociotecnológico',
-            dataIndex: 'nombre',
-            key: 'nombre',
-            width: 240,
-            render: (nombre) => (
-                <span style={{ fontWeight: 600, fontSize: 13, color: '#1e293b', wordBreak: 'break-word' }}>{nombre}</span>
-            ),
-        },
-        {
-            title: 'Líder / Docente',
-            dataIndex: 'responsable',
-            key: 'responsable',
-            width: 170,
-            render: (resp) => <span style={{ fontSize: 12, color: '#475569' }}>{resp || 'Coordinación'}</span>,
-        },
-        {
-            title: 'Comunidad / Brigada',
-            dataIndex: 'ubicacion',
-            key: 'ubicacion',
-            width: 200,
-            render: (ubicacion) => (
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#475569' }}>
-                    <EnvironmentOutlined style={{ color: '#94a3b8', flexShrink: 0 }} />
-                    <span style={{ wordBreak: 'break-word' }}>{ubicacion || 'Acarigua - Araure'}</span>
-                </span>
-            ),
-        },
-        {
-            title: 'Insumos Asignados',
-            dataIndex: 'movimientos_count',
-            key: 'movimientos_count',
-            width: 140,
-            render: (count) => (
-                <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 999, background: '#eef6f3', color: '#0f6b4f', whiteSpace: 'nowrap' }}>
-                    {count || 0} entregas
-                </span>
-            ),
-        },
-        {
-            title: 'Estado',
-            dataIndex: 'estado',
-            key: 'estado',
-            width: 125,
-            render: (estado) => {
-                const st = estadoMap[estado] || { bg: '#f1f5f9', color: '#475569', text: estado };
-                return (
-                    <span style={{ display: 'inline-flex', borderRadius: 999, padding: '4px 10px', fontSize: 10, fontWeight: 700, background: st.bg, color: st.color }}>
-                        {st.text}
-                    </span>
-                );
+        setSaving(true);
+        const payload = {
+            ...values,
+            fecha_inicio: values.fecha_inicio?.format('YYYY-MM-DD'),
+            fecha_fin: values.fecha_fin?.format('YYYY-MM-DD') || null,
+            documentos: documentosNuevos.map(({ id, ...documento }) => documento),
+        };
+        const options = {
+            forceFormData: true,
+            onSuccess: () => message.success(isEditing ? 'Proyecto actualizado.' : 'Proyecto registrado.'),
+            onError: (errors) => {
+                const errorMessage = Object.values(errors).flat().join(' ') || 'No se pudo guardar el proyecto.';
+                message.error(errorMessage);
             },
-        },
-        {
-            title: 'Acciones',
-            key: 'accion',
-            width: 195,
-            render: (_, record) => (
-                <Space size={6}>
-                    <Tooltip title="Vincular / asignar insumo a esta brigada">
-                        <Button
-                            size="small"
-                            icon={<SwapOutlined />}
-                            onClick={() => handleAsignarInsumo(record.id)}
-                            style={{ color: '#0f6b4f', borderColor: '#cfe4da', fontWeight: 600, borderRadius: 8 }}
-                        >
-                            Insumos
-                        </Button>
-                    </Tooltip>
-                    <Tooltip title="Editar proyecto o cambiar estado">
-                        <Button size="small" icon={<EditOutlined />} onClick={() => handleEditarProyecto(record)} style={{ borderRadius: 8 }}>
-                            Editar
-                        </Button>
-                    </Tooltip>
-                </Space>
-            ),
-        },
-    ];
+            onProgress: (progress) => setUploadProgress(progress?.percentage || 0),
+            onFinish: () => {
+                setSaving(false);
+                setUploadProgress(0);
+            },
+        };
+
+        if (isEditing) {
+            router.post(`/proyectos/${proyecto.id}`, { ...payload, _method: 'put' }, options);
+        } else {
+            router.post('/proyectos', payload, options);
+        }
+    };
 
     return (
-        <AppLayout title="Proyectos Sociotecnológicos">
-            {/* Cabecera unificada */}
-            <div
-                style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'flex-end',
-                    flexWrap: 'wrap',
-                    gap: 16,
-                    marginBottom: 24,
-                }}
-            >
+        <AppLayout title={isEditing ? 'Editar Proyecto' : 'Registro de Proyectos'}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
                 <div>
-                    <p style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 600, color: '#27a16a', margin: '0 0 8px' }}>
-                        <span>⚡</span>
-                        UPTP "Juan de Jesús Montilla" · Brigadas y Vinculación
-                    </p>
-                    <h2 style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.03em', color: '#19342b', margin: 0 }}>
-                        Proyectos Sociotecnológicos
+                    <div style={{ color: 'var(--app-primary, #0f6b4f)', fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+                        Gestión de proyectos sociotecnológicos
+                    </div>
+                    <h2 style={{ margin: '7px 0 4px', color: '#19342b', fontSize: 25, fontWeight: 800 }}>
+                        {isEditing ? 'Actualizar ficha del proyecto' : 'Registrar un nuevo proyecto'}
                     </h2>
-                    <p style={{ marginTop: 4, marginBottom: 0, fontSize: 14, color: '#64748b' }}>
-                        Gestión de proyectos en ejecución, vinculación de brigadas comunitarias y asignación de insumos.
+                    <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>
+                        Completa la información académica, comunitaria y del equipo de estudiantes.
                     </p>
                 </div>
-                <button
-                    onClick={handleNuevoProyecto}
-                    style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 8,
-                        borderRadius: 12,
-                        background: '#0f6b4f',
-                        color: '#fff',
-                        padding: '12px 18px',
-                        fontSize: 14,
-                        fontWeight: 700,
-                        border: 'none',
-                        cursor: 'pointer',
-                        boxShadow: '0 5px 14px rgba(15,107,79,0.2)',
-                    }}
-                >
-                    <PlusOutlined /> Agregar proyecto sociotecnológico
-                </button>
+                <Link href="/historial" style={{ textDecoration: 'none' }}>
+                    <Button icon={<ArrowLeftOutlined />}>Ir al historial</Button>
+                </Link>
             </div>
 
-            {/* Flujo de trabajo: 3 pasos */}
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                    gap: 14,
-                    marginBottom: 24,
-                }}
-            >
-                {[
-                    { step: '1', title: 'Registrar Proyecto', desc: 'Define título, código, docente/estudiante líder y sector en Portuguesa.' },
-                    { step: '2', title: 'Vincular Brigada', desc: 'Asocia la comunidad beneficiada y activa la vigilancia sanitaria.' },
-                    { step: '3', title: 'Asignar Insumos', desc: 'Despacha medicamentos o equipos desde inventario con trazabilidad.' },
-                ].map((item) => (
-                    <div
-                        key={item.step}
-                        style={{
-                            borderRadius: 14,
-                            border: '1px solid #e5ece8',
-                            background: '#ffffff',
-                            padding: '16px 18px',
-                            display: 'flex',
-                            gap: 12,
-                            alignItems: 'flex-start',
-                        }}
-                    >
-                        <span
-                            style={{
-                                width: 26,
-                                height: 26,
-                                borderRadius: 8,
-                                background: '#e8f4ee',
-                                color: '#0f6b4f',
-                                fontWeight: 800,
-                                fontSize: 12,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                            }}
-                        >
-                            {item.step}
+            {docentes.length === 0 && (
+                <Alert
+                    showIcon
+                    type="warning"
+                    style={{ marginBottom: 18 }}
+                    message="Primero registra un tutor"
+                    description={(
+                        <span>
+                            El proyecto necesita un tutor registrado. <Link href="/docentes">Abrir registro de docentes</Link>.
                         </span>
-                        <div>
-                            <div style={{ fontSize: 13, fontWeight: 700, color: '#1e293b' }}>{item.title}</div>
-                            <div style={{ fontSize: 11, color: '#64748b', marginTop: 2, lineHeight: 1.4 }}>{item.desc}</div>
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            {/* Sección principal: Proyectos en ejecución */}
-            <div
-                style={{
-                    borderRadius: 16,
-                    border: '1px solid #e5ece8',
-                    background: '#ffffff',
-                    overflow: 'hidden',
-                    marginBottom: 24,
-                }}
-            >
-                <div style={{ padding: '18px 24px', borderBottom: '1px solid #f0f4f2', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                    <div>
-                        <h3 style={{ fontSize: 16, fontWeight: 700, color: '#19342b', margin: 0 }}>
-                            Proyectos en ejecución ({proyectosEnEjecucion.length})
-                        </h3>
-                        <p style={{ marginTop: 4, marginBottom: 0, fontSize: 12, color: '#64748b' }}>
-                            Brigadas actualmente activas en comunidades
-                        </p>
-                    </div>
-                </div>
-
-                {proyectosEnEjecucion.length === 0 ? (
-                    <div style={{ padding: '48px 24px', textAlign: 'center' }}>
-                        <div
-                            style={{
-                                width: 52,
-                                height: 52,
-                                borderRadius: 14,
-                                background: '#f1f7f3',
-                                color: '#0f6b4f',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontSize: 24,
-                                marginBottom: 14,
-                            }}
-                        >
-                            <ProjectOutlined />
-                        </div>
-                        <h4 style={{ fontSize: 16, fontWeight: 700, color: '#1e293b', margin: '0 0 6px' }}>
-                            No hay proyectos sociotecnológicos en ejecución
-                        </h4>
-                        <p style={{ fontSize: 13, color: '#64748b', maxWidth: 460, margin: '0 auto 20px', lineHeight: 1.5 }}>
-                            Cuando inicie un nuevo proyecto sociotecnológico, regístralo aquí para vincular su brigada comunitaria y asignar insumos de inventario.
-                        </p>
-                        <button
-                            onClick={handleNuevoProyecto}
-                            style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 8,
-                                borderRadius: 10,
-                                background: '#0f6b4f',
-                                color: '#fff',
-                                padding: '10px 18px',
-                                fontSize: 13,
-                                fontWeight: 700,
-                                border: 'none',
-                                cursor: 'pointer',
-                            }}
-                        >
-                            <PlusOutlined /> Agregar proyecto sociotecnológico
-                        </button>
-                    </div>
-                ) : (
-                    <div style={{ padding: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: 16 }}>
-                        {proyectosEnEjecucion.map((p) => (
-                            <div
-                                key={p.id}
-                                style={{
-                                    borderRadius: 14,
-                                    border: '1px solid #e5ece8',
-                                    background: '#fcfdfd',
-                                    padding: 18,
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                }}
-                            >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                                    <Tag style={{ fontFamily: 'monospace', fontWeight: 700, margin: 0, borderRadius: 6, background: '#f1f5f9', borderColor: '#e2e8f0', color: '#334155' }}>
-                                        {p.codigo}
-                                    </Tag>
-                                    <span style={{ borderRadius: 999, padding: '3px 10px', fontSize: 10, fontWeight: 700, background: '#e8f4ee', color: '#26855e' }}>
-                                        En ejecución
-                                    </span>
-                                </div>
-                                <h4 style={{ fontSize: 15, fontWeight: 700, color: '#19342b', margin: '0 0 6px' }}>{p.nombre}</h4>
-                                <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 12px', flex: 1 }}>
-                                    {p.descripcion || 'Proyecto sociotecnológico activo.'}
-                                </p>
-                                <div style={{ fontSize: 12, color: '#475569', display: 'flex', flexDirection: 'column', gap: 5, borderTop: '1px solid #f0f4f2', paddingTop: 10 }}>
-                                    <div><TeamOutlined style={{ color: '#94a3b8', marginRight: 6 }} /><strong>Líder:</strong> {p.responsable}</div>
-                                    <div><EnvironmentOutlined style={{ color: '#94a3b8', marginRight: 6 }} />{p.ubicacion}</div>
-                                    <div><CalendarOutlined style={{ color: '#94a3b8', marginRight: 6 }} />Inicio: {p.fecha_inicio || 'N/D'}</div>
-                                </div>
-                                <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-                                    <Button block icon={<SwapOutlined />} onClick={() => handleAsignarInsumo(p.id)} style={{ color: '#0f6b4f', borderColor: '#cfe4da', fontWeight: 600 }}>
-                                        Asignar insumo
-                                    </Button>
-                                    <Button icon={<EditOutlined />} onClick={() => handleEditarProyecto(p)} />
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </div>
-
-            {/* Histórico / Planificados */}
-            {proyectosOtros.length > 0 && (
-                <div
-                    style={{
-                        borderRadius: 16,
-                        border: '1px solid #e5ece8',
-                        background: '#ffffff',
-                        overflow: 'hidden',
-                    }}
-                >
-                    <div style={{ padding: '16px 24px', borderBottom: '1px solid #f0f4f2' }}>
-                        <h3 style={{ fontSize: 15, fontWeight: 700, color: '#19342b', margin: 0 }}>
-                            Proyectos planificados e histórico ({proyectosOtros.length})
-                        </h3>
-                    </div>
-                    <Table
-                        columns={columns}
-                        dataSource={proyectosOtros}
-                        rowKey="id"
-                        tableLayout="fixed"
-                        pagination={false}
-                        scroll={{ x: 1195 }}
-                    />
-                </div>
+                    )}
+                />
             )}
 
-            <ModalTransaccion
-                open={modalTransaccionOpen}
-                onCancel={() => {
-                    setModalTransaccionOpen(false);
-                    setSelectedProyectoId(null);
-                }}
-                insumos={insumos}
-                proyectos={proyectos}
-                defaultProyectoId={selectedProyectoId}
-            />
+            <Form
+                key={proyecto?.id || 'nuevo'}
+                form={form}
+                layout="vertical"
+                onFinish={submit}
+                style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+            >
+                <Card title="Identificación del proyecto" bordered={false} style={{ border: '1px solid #e5ece8', borderRadius: 16 }}>
+                    <Alert
+                        showIcon
+                        type="info"
+                        style={{ marginBottom: 18 }}
+                        message="Puedes escribir un código manual. Si lo dejas vacío, se generará automáticamente."
+                    />
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0 16px' }}>
+                        <Form.Item
+                            label="Código del proyecto"
+                            name="codigo"
+                            rules={[{ max: 50, message: 'El código no puede superar 50 caracteres.' }]}
+                        >
+                            <Input size="large" maxLength={50} placeholder={`Ej. ${configuracion.prefijo_codigo || 'PROY'}-VAC-2026-01`} />
+                        </Form.Item>
+                        <Form.Item
+                            label="Título del proyecto"
+                            name="nombre"
+                            rules={[{ required: true, whitespace: true, message: 'Escribe el título del proyecto.' }, { max: 150, message: 'Máximo 150 caracteres.' }]}
+                        >
+                            <Input size="large" placeholder="Ej. Diagnóstico y manejo sanitario de rumiantes" />
+                        </Form.Item>
+                        <Form.Item
+                            label="Periodo académico"
+                            name="periodo_academico"
+                            rules={[{ required: true, whitespace: true, message: 'Indica el periodo académico.' }, { max: 30 }]}
+                        >
+                            <Input size="large" placeholder="Ej. 2026-II" />
+                        </Form.Item>
+                    </div>
+                    <Form.Item label="Objetivo general" name="objetivo">
+                        <Input.TextArea rows={2} placeholder="¿Qué cambio o resultado busca alcanzar el proyecto?" />
+                    </Form.Item>
+                    <Form.Item label="Descripción y alcance" name="descripcion" style={{ marginBottom: 0 }}>
+                        <Input.TextArea rows={3} placeholder="Describe las actividades, especies atendidas y alcance del proyecto." />
+                    </Form.Item>
+                </Card>
 
-            <ModalFormProyecto
-                open={modalProyectoOpen}
-                onCancel={() => {
-                    setModalProyectoOpen(false);
-                    setEditingProyecto(null);
-                }}
-                proyecto={editingProyecto}
-            />
+                <Card title="Información académica" bordered={false} style={{ border: '1px solid #e5ece8', borderRadius: 16 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0 16px' }}>
+                        <Form.Item label="Trayecto" name="trayecto" rules={[{ required: true, message: 'Selecciona el trayecto.' }]}>
+                            <Select
+                                size="large"
+                                options={trayectos.map((value) => ({ value, label: `Trayecto ${value}` }))}
+                            />
+                        </Form.Item>
+                        <Form.Item
+                            label="Sección"
+                            name="seccion"
+                            rules={[{ required: true, whitespace: true, message: 'Indica la sección.' }, { max: 50 }]}
+                        >
+                            <Select
+                                size="large"
+                                showSearch
+                                options={secciones.map((value) => ({ value, label: value }))}
+                                placeholder="Selecciona una sección"
+                            />
+                        </Form.Item>
+                        <Form.Item
+                            label="Tutor del proyecto"
+                            name="docente_id"
+                            rules={[{ required: true, message: 'Selecciona el tutor del proyecto.' }]}
+                        >
+                            <Select
+                                size="large"
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder="Selecciona un tutor registrado"
+                                options={docentes.map((docente) => ({
+                                    value: docente.id,
+                                    label: `${docente.nombre} ${docente.apellido} · ${docente.cedula}`,
+                                }))}
+                            />
+                        </Form.Item>
+                    </div>
+                </Card>
+
+                <Card
+                    title={(
+                        <Space>
+                            <TeamOutlined />
+                            <span>Estudiantes del grupo</span>
+                        </Space>
+                    )}
+                    bordered={false}
+                    style={{ border: '1px solid #e5ece8', borderRadius: 16 }}
+                >
+                    <Form.List
+                        name="estudiantes"
+                        rules={[{
+                            validator: async (_, students) => {
+                                if (!students?.length) {
+                                    throw new Error('Agrega por lo menos un estudiante.');
+                                }
+                            },
+                        }]}
+                    >
+                        {(fields, { add, remove }, { errors }) => (
+                            <>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                    {fields.map((field, index) => (
+                                        <div key={field.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(200px, 1.5fr) minmax(160px, 1fr) auto', gap: 12, alignItems: 'start' }}>
+                                            <Form.Item
+                                                {...field}
+                                                label={index === 0 ? 'Nombre y apellido' : undefined}
+                                                name={[field.name, 'nombre']}
+                                                rules={[{ required: true, whitespace: true, message: 'Escribe el nombre del estudiante.' }, { max: 150 }]}
+                                            >
+                                                <Input placeholder={`Estudiante ${index + 1}`} />
+                                            </Form.Item>
+                                            <Form.Item
+                                                label={index === 0 ? 'Cédula (opcional)' : undefined}
+                                                name={[field.name, 'cedula']}
+                                                rules={[{ max: 30, message: 'Máximo 30 caracteres.' }]}
+                                            >
+                                                <Input placeholder="V-00000000" />
+                                            </Form.Item>
+                                            <Button
+                                                danger
+                                                aria-label={`Quitar estudiante ${index + 1}`}
+                                                icon={<DeleteOutlined />}
+                                                disabled={fields.length === 1}
+                                                onClick={() => {
+                                                    const liderIndex = form.getFieldValue('lider_index');
+                                                    remove(field.name);
+
+                                                    if (liderIndex === field.name) {
+                                                        form.setFieldValue('lider_index', undefined);
+                                                    } else if (Number.isInteger(liderIndex) && liderIndex > field.name) {
+                                                        form.setFieldValue('lider_index', liderIndex - 1);
+                                                    }
+                                                }}
+                                                style={{ marginTop: index === 0 ? 30 : 0 }}
+                                            />
+                                        </div>
+                                    ))}
+                                </div>
+                                <Form.ErrorList errors={errors} />
+                                <Button icon={<PlusOutlined />} onClick={() => add({ nombre: '', cedula: '' })} style={{ marginTop: 10 }}>
+                                    Agregar estudiante
+                                </Button>
+                            </>
+                        )}
+                    </Form.List>
+                    <Form.Item
+                        label="Líder del proyecto (estudiante)"
+                        name="lider_index"
+                        rules={[{ required: true, message: 'Selecciona al estudiante líder del proyecto.' }]}
+                        style={{ marginTop: 16, marginBottom: 0 }}
+                    >
+                        <Select
+                            size="large"
+                            placeholder="Selecciona al estudiante líder"
+                            options={estudiantesActuales.map((estudiante, index) => ({
+                                value: index,
+                                label: estudiante?.nombre?.trim()
+                                    ? `${estudiante.nombre}${estudiante.cedula ? ` · ${estudiante.cedula}` : ''}`
+                                    : `Estudiante ${index + 1}`,
+                            }))}
+                        />
+                    </Form.Item>
+                </Card>
+
+                <Card title="Acta, informe y documentos" bordered={false} style={{ border: '1px solid #e5ece8', borderRadius: 16 }}>
+                    <p style={{ marginTop: 0, color: '#64748b', fontSize: 13 }}>
+                        Formatos permitidos: {formatosDocumentos.map((formato) => formato.toUpperCase()).join(', ')}.
+                        Tamaño máximo: {maximoArchivoKb} KB por archivo; puedes agregar hasta {maximoDocumentos} por envío.
+                    </p>
+                    {proyecto?.documentos?.length > 0 && (
+                        <div style={{ marginBottom: 16 }}>
+                            <strong>Documentos ya cargados</strong>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                                {proyecto.documentos.map((documento) => (
+                                    <div key={documento.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                                        <span>{documento.nombre || documento.nombre_original}</span>
+                                        <a href={`/proyectos/${proyecto.id}/documentos/${documento.id}`}>
+                                            Descargar {documento.nombre_original}
+                                        </a>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    {documentosNuevos.map((documento, index) => (
+                        <div
+                            key={documento.id}
+                            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0 12px', alignItems: 'start', padding: '12px 0', borderTop: '1px solid #edf2ef' }}
+                        >
+                            <Form.Item label={index === 0 ? 'Tipo de documento' : undefined}>
+                                <Select
+                                    value={documento.tipo}
+                                    options={tiposDocumentos}
+                                    onChange={(tipo) => updateDocument(documento.id, { tipo })}
+                                />
+                            </Form.Item>
+                            {documento.tipo === 'otro' && (
+                                <Form.Item label={index === 0 ? 'Nombre del documento' : undefined}>
+                                    <Input
+                                        value={documento.nombre}
+                                        maxLength={150}
+                                        placeholder="Ej. Carta de aprobación"
+                                        onChange={(event) => updateDocument(documento.id, { nombre: event.target.value })}
+                                    />
+                                </Form.Item>
+                            )}
+                            <Form.Item label={index === 0 ? 'Archivo' : undefined}>
+                                <input
+                                    type="file"
+                                    accept={extensionesDocumentos}
+                                    aria-label={`Archivo del documento ${index + 1}`}
+                                    onChange={(event) => {
+                                        const archivo = event.target.files?.[0] || null;
+
+                                        if (archivo && archivo.size > maximoArchivoBytes) {
+                                            message.error(`Cada documento debe pesar como máximo ${maximoArchivoKb} KB.`);
+                                            event.target.value = '';
+                                            return;
+                                        }
+
+                                        updateDocument(documento.id, { archivo });
+                                    }}
+                                />
+                                {documento.archivo && (
+                                    <div style={{ marginTop: 5, color: '#64748b', fontSize: 12 }}>{documento.archivo.name}</div>
+                                )}
+                            </Form.Item>
+                            <Button
+                                danger
+                                aria-label={`Quitar documento ${index + 1}`}
+                                icon={<DeleteOutlined />}
+                                onClick={() => setDocumentosNuevos((current) => current.filter(({ id }) => id !== documento.id))}
+                            />
+                        </div>
+                    ))}
+                    <Space direction="vertical" style={{ width: '100%' }}>
+                        <Button icon={<PlusOutlined />} onClick={addDocument} disabled={documentosNuevos.length >= maximoDocumentos}>
+                            Agregar documento
+                        </Button>
+                        {saving && uploadProgress > 0 && <Progress percent={uploadProgress} size="small" />}
+                    </Space>
+                </Card>
+
+                <Card title="Comunidad y planificación" bordered={false} style={{ border: '1px solid #e5ece8', borderRadius: 16 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '0 16px' }}>
+                        <Form.Item
+                            label="Comunidad beneficiada"
+                            name="comunidad"
+                            rules={[{ required: true, whitespace: true, message: 'Indica la comunidad.' }, { max: 200 }]}
+                        >
+                            <Input size="large" placeholder="Comunidad, sector o municipio" />
+                        </Form.Item>
+                        <Form.Item label="Estado del proyecto" name="estado" rules={[{ required: true }]}>
+                            <Select size="large" options={estados} />
+                        </Form.Item>
+                        <Form.Item label="Fecha de inicio" name="fecha_inicio" rules={[{ required: true, message: 'Selecciona la fecha de inicio.' }]}>
+                            <DatePicker size="large" format={formatoFecha} style={{ width: '100%' }} />
+                        </Form.Item>
+                        <Form.Item label="Fecha de cierre" name="fecha_fin">
+                            <DatePicker size="large" format={formatoFecha} style={{ width: '100%' }} />
+                        </Form.Item>
+                    </div>
+                </Card>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingBottom: 12 }}>
+                    <Link href="/historial">
+                        <Button size="large">Cancelar</Button>
+                    </Link>
+                    <Button
+                        type="primary"
+                        size="large"
+                        htmlType="submit"
+                        icon={<SaveOutlined />}
+                        loading={saving}
+                        disabled={docentes.length === 0}
+                        style={{ fontWeight: 700 }}
+                    >
+                        {isEditing ? 'Guardar cambios' : 'Registrar proyecto'}
+                    </Button>
+                </div>
+            </Form>
         </AppLayout>
     );
 }
